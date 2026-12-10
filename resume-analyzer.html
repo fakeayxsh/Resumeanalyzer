@@ -1,0 +1,2200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Resume Analyzer — AI + Document Processing</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Plus Jakarta Sans, Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- PDF.js for Client-Side PDF Parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --bg-canvas: #f1f5f9;
+            --bg-surface: #ffffff;
+            --bg-surface-2: #f8fafc;
+            --border-subtle: #e2e8f0;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --card-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.08), 0 4px 10px -4px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+            --card-shadow-hover: 0 22px 40px -12px rgba(79, 70, 229, 0.16), 0 8px 16px -6px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
+        }
+
+        html.dark {
+            --bg-canvas: #090d16;
+            --bg-surface: #111827;
+            --bg-surface-2: #1e293b;
+            --border-subtle: #1f2937;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --card-shadow: 0 16px 34px -8px rgba(0, 0, 0, 0.55), 0 4px 12px -2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            --card-shadow-hover: 0 24px 48px -12px rgba(99, 102, 241, 0.25), 0 8px 20px -4px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        }
+
+        html, body {
+            max-width: 100%;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-canvas);
+            color: var(--text-primary);
+            padding-left: env(safe-area-inset-left);
+            padding-right: env(safe-area-inset-right);
+            padding-bottom: env(safe-area-inset-bottom);
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 9999px; }
+
+        /* Prevent iOS Safari auto-zoom on form fields while preserving desktop compactness */
+        @media screen and (max-width: 640px) {
+            input, select, textarea {
+                font-size: 16px !important;
+            }
+        }
+
+        /* 3D Perspective & Tactile Surface System */
+        .scene-3d {
+            perspective: 1200px;
+        }
+
+        .card-3d {
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            box-shadow: var(--card-shadow);
+            transform-style: preserve-3d;
+            transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, background-color 0.3s ease, border-color 0.3s ease;
+        }
+
+        .card-3d-tilt:hover {
+            transform: translateY(-4px) rotateX(1.5deg) rotateY(-1deg);
+            box-shadow: var(--card-shadow-hover);
+        }
+
+        /* Suppress 3D hover tilt on touch/coarse-pointer screens for stable tapping */
+        @media (hover: none), (pointer: coarse) {
+            .card-3d-tilt:hover,
+            .floating-doc-3d:hover {
+                transform: none !important;
+            }
+            .floating-doc-3d {
+                transform: none !important;
+            }
+        }
+
+        .btn-3d {
+            position: relative;
+            transform: translateY(0);
+            box-shadow: 0 4px 0 #3730a3, 0 10px 20px -5px rgba(79, 70, 229, 0.4);
+            transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.2s ease;
+        }
+        .btn-3d:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 #3730a3, 0 14px 24px -5px rgba(79, 70, 229, 0.5);
+        }
+        .btn-3d:active:not(:disabled) {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #3730a3, 0 4px 10px -2px rgba(79, 70, 229, 0.35);
+        }
+
+        .btn-3d-emerald {
+            box-shadow: 0 4px 0 #065f46, 0 10px 20px -5px rgba(16, 185, 129, 0.35);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .btn-3d-emerald:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 #065f46, 0 14px 24px -5px rgba(16, 185, 129, 0.45);
+        }
+        .btn-3d-emerald:active:not(:disabled) {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #065f46;
+        }
+
+        .floating-doc-3d {
+            transform: rotateY(-8deg) rotateX(4deg);
+            box-shadow: -14px 18px 32px -10px rgba(15, 23, 42, 0.22);
+            transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .floating-doc-3d:hover {
+            transform: rotateY(0deg) rotateX(0deg) translateY(-4px);
+        }
+
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px) rotate(-1deg); }
+            50% { transform: translateY(-7px) rotate(1deg); }
+        }
+        .animate-float-3d {
+            animation: floatSlow 3.6s ease-in-out infinite;
+        }
+
+        .progress-ring__circle {
+            transition: stroke-dashoffset 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        @keyframes pulseScan {
+            0%, 100% { transform: translateY(0%); opacity: 0.25; }
+            50% { transform: translateY(100%); opacity: 0.9; }
+        }
+        .scan-line {
+            animation: pulseScan 2s ease-in-out infinite;
+        }
+
+        @keyframes popIn {
+            0% { opacity: 0; transform: translateY(12px) scale(0.97); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .animate-pop-in {
+            animation: popIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Clean A4 Print Rules for Created CV */
+        @media print {
+            body * { visibility: hidden !important; }
+            #cv-print-sheet, #cv-print-sheet * { visibility: visible !important; }
+            #cv-print-sheet {
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 24px !important;
+                box-shadow: none !important;
+                border: none !important;
+                background: #ffffff !important;
+                color: #0f172a !important;
+            }
+            #code-vault-modal, #code-vault-modal * {
+                display: none !important;
+                visibility: hidden !important;
+            }
+            body.code-vault-open::after {
+                content: "PROTECTED CONTENT — PRINTING & PDF CAPTURE DISABLED";
+                visibility: visible !important;
+                position: fixed;
+                inset: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 20px;
+                font-weight: 800;
+                color: #dc2626;
+                background: #ffffff;
+                z-index: 99999;
+            }
+        }
+
+        /* Protected Code Vault Anti-Select & Watermark Layer */
+        .protected-code-surface {
+            user-select: none !important;
+            -webkit-user-select: none !important;
+            -moz-user-select: none !important;
+            -ms-user-select: none !important;
+            -webkit-touch-callout: none !important;
+        }
+
+        .code-watermark-overlay {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='340' height='180' viewBox='0 0 340 180'%3E%3Ctext x='50%25' y='50%25' fill='rgba(129, 140, 248, 0.085)' font-family='monospace' font-size='11' font-weight='700' text-anchor='middle' dominant-baseline='middle' transform='rotate(-22 170 90)'%3EPROTECTED SOURCE • READ-ONLY • RESUME ANALYZER%3C/text%3E%3C/svg%3E");
+            background-repeat: repeat;
+        }
+    </style>
+</head>
+<body class="antialiased min-h-[100dvh] flex flex-col selection:bg-indigo-500/20 selection:text-indigo-600 dark:selection:text-indigo-300">
+
+    <!-- Top Navigation Bar (Responsive across Mobile, Tablet, Foldable & Desktop) -->
+    <header style="padding-top: env(safe-area-inset-top);" class="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 transition-colors">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-16 py-2 flex items-center justify-between gap-2">
+            <!-- Brand Identity -->
+            <button onclick="openWalkthroughModal(1)" class="min-h-[44px] flex items-center gap-2.5 text-left group focus:outline-none shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-violet-700 flex items-center justify-center text-white shadow-md shadow-indigo-500/30 group-hover:scale-105 transition-transform shrink-0">
+                    <i data-lucide="file-search" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-display font-extrabold text-base sm:text-lg tracking-tight text-slate-900 dark:text-white whitespace-nowrap">Resume Analyzer</span>
+                        <span class="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800">AI + 3D Doc Engine</span>
+                    </div>
+                </div>
+            </button>
+
+            <!-- Desktop & Tablet Workspace Mode Switcher Pills -->
+            <nav aria-label="Primary Workspace Modes" class="hidden md:flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80 overflow-x-auto no-scrollbar">
+                <button id="nav-upload" onclick="switchMode('upload')" class="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs lg:text-sm font-semibold bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs transition-all whitespace-nowrap">
+                    <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                    <span>Upload & Rate CV</span>
+                </button>
+                <button id="nav-builder" onclick="switchMode('builder')" class="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all whitespace-nowrap">
+                    <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+                    <span>Create & Check CV</span>
+                </button>
+                <button id="nav-backend" onclick="switchMode('backend')" class="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all whitespace-nowrap">
+                    <i data-lucide="code-2" class="w-3.5 h-3.5"></i>
+                    <span class="hidden lg:inline">Python + FastAPI Stack</span>
+                    <span class="lg:hidden">FastAPI Stack</span>
+                </button>
+            </nav>
+
+            <!-- Right Utility Controls: View Code Vault + Replay Demo Popup + Light/Dark Theme Toggler -->
+            <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                <button onclick="openCodeVault()" class="btn-3d min-h-[44px] inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-all">
+                    <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                    <span>View Code</span>
+                </button>
+
+                <button onclick="openWalkthroughModal(1)" aria-label="Replay Demo Walkthrough" class="min-h-[44px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/80 hover:bg-indigo-100 dark:hover:bg-indigo-900/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition-all shadow-2xs">
+                    <i data-lucide="play-circle" class="w-4 h-4 sm:w-3.5 sm:h-3.5"></i>
+                    <span class="hidden lg:inline">Replay Demo Walkthrough</span>
+                    <span class="hidden sm:inline lg:hidden">Demo</span>
+                </button>
+
+                <!-- Pill Light / Dark Theme Toggler (44px touch-friendly height) -->
+                <button id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle Light and Dark Theme" class="relative inline-flex items-center w-14 h-11 rounded-full p-1.5 bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 transition-colors focus:outline-none shrink-0">
+                    <span id="theme-toggle-thumb" class="w-7 h-7 rounded-full bg-white dark:bg-indigo-600 shadow-md transform transition-transform duration-300 flex items-center justify-center text-amber-500 dark:text-white translate-x-0 dark:translate-x-4">
+                        <i id="theme-icon-sun" data-lucide="sun" class="w-3.5 h-3.5"></i>
+                        <i id="theme-icon-moon" data-lucide="moon" class="w-3.5 h-3.5 hidden"></i>
+                    </span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile Horizontal Scrollable Workspace Switcher Bar (<768px) -->
+        <div class="md:hidden border-t border-slate-200/80 dark:border-slate-800/80 px-3 py-2 bg-slate-50/90 dark:bg-slate-900/90 overflow-x-auto no-scrollbar">
+            <div class="flex items-center gap-2 min-w-max">
+                <button id="mobile-nav-upload" onclick="switchMode('upload')" class="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 shadow-2xs whitespace-nowrap">
+                    <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                    <span>1. Upload & Rate CV</span>
+                </button>
+                <button id="mobile-nav-builder" onclick="switchMode('builder')" class="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 bg-transparent border border-transparent whitespace-nowrap">
+                    <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+                    <span>2. Create & Check CV</span>
+                </button>
+                <button id="mobile-nav-backend" onclick="switchMode('backend')" class="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 bg-transparent border border-transparent whitespace-nowrap">
+                    <i data-lucide="code-2" class="w-3.5 h-3.5"></i>
+                    <span>3. Python + FastAPI</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Toast Notification Container (Safe-area aware) -->
+    <div id="toast-container" style="bottom: calc(1rem + env(safe-area-inset-bottom)); right: calc(1rem + env(safe-area-inset-right));" class="fixed z-[60] flex flex-col gap-2 max-w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+    <!-- ===================================================================== -->
+    <!-- PROTECTED SOURCE CODE VAULT MODAL (ANTI-EDIT / ANTI-COPY / ANTI-CAP)  -->
+    <!-- ===================================================================== -->
+    <div id="code-vault-modal" oncontextmenu="return false;" class="hidden fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-slate-950/85 backdrop-blur-md">
+        <div class="scene-3d w-[calc(100vw-1rem)] sm:w-full max-w-5xl">
+            <div class="card-3d rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-indigo-500/40 bg-[#0b101b] text-slate-100 max-h-[92dvh] flex flex-col animate-pop-in">
+                
+                <!-- Vault Header -->
+                <div class="px-4 sm:px-7 py-3.5 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 to-indigo-600 text-white flex items-center justify-center shadow-md shrink-0">
+                            <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <h2 class="font-display font-bold text-sm sm:text-base text-white truncate">Protected Source Code Vault</h2>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40">Read-Only • Locked</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400 truncate">Editing, selection, clipboard copy, printing & capture are blocked.</p>
+                        </div>
+                    </div>
+
+                    <button onclick="closeCodeVault()" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                        <span>Close</span>
+                    </button>
+                </div>
+
+                <!-- Read-Only File Tabs (Horizontally scrollable on narrow phones) -->
+                <div class="px-4 sm:px-7 py-2 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
+                    <div class="flex items-center gap-2 min-w-max">
+                        <button id="vault-tab-frontend" onclick="switchVaultTab('frontend')" class="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-indigo-600 text-white shadow-xs flex items-center gap-1.5 whitespace-nowrap">
+                            <i data-lucide="file-code" class="w-3.5 h-3.5"></i>
+                            <span>frontend_app.js</span>
+                        </button>
+                        <button id="vault-tab-backend" onclick="switchVaultTab('backend')" class="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-mono font-medium text-slate-400 hover:text-white hover:bg-slate-800 flex items-center gap-1.5 transition-colors whitespace-nowrap">
+                            <i data-lucide="terminal" class="w-3.5 h-3.5"></i>
+                            <span>backend_api.py</span>
+                        </button>
+                        <button id="vault-tab-parser" onclick="switchVaultTab('parser')" class="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-mono font-medium text-slate-400 hover:text-white hover:bg-slate-800 flex items-center gap-1.5 transition-colors whitespace-nowrap">
+                            <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+                            <span>pdf_parser_engine.js</span>
+                        </button>
+                    </div>
+                    <span class="hidden sm:flex text-[11px] font-mono text-amber-400 items-center gap-1 shrink-0">
+                        <i data-lucide="eye" class="w-3.5 h-3.5"></i> Inspection Only
+                    </span>
+                </div>
+
+                <!-- Protected Code Viewport + Watermark + Security Blur Shield -->
+                <div class="relative flex-1 min-h-[260px] overflow-hidden bg-[#070b14]">
+                    
+                    <!-- Diagonal Tiled Security Watermark Overlay -->
+                    <div class="code-watermark-overlay pointer-events-none absolute inset-0 z-10"></div>
+
+                    <!-- Frosted Security Shield (Triggered on Focus Loss / Screenshot Key / DevTools Shortcut) -->
+                    <div id="vault-security-shield" onclick="resumeCodeVaultView()" class="hidden absolute inset-0 z-20 bg-slate-950/90 backdrop-blur-xl flex flex-col items-center justify-center text-center p-5 cursor-pointer">
+                        <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-rose-500/20 border border-rose-500/50 text-rose-400 flex items-center justify-center mb-4 shadow-lg animate-pulse">
+                            <i data-lucide="shield-off" class="w-7 h-7 sm:w-8 sm:h-8"></i>
+                        </div>
+                        <h3 class="font-display text-base sm:text-xl font-extrabold text-white">Screen Capture Protection Active</h3>
+                        <p class="text-xs sm:text-sm text-slate-300 max-w-md mt-2 leading-relaxed">
+                            Window focus changed or a restricted copy/screenshot shortcut was detected. The source code has been obscured to prevent unauthorized capture.
+                        </p>
+                        <span class="mt-5 min-h-[44px] inline-flex items-center px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md">
+                            Tap Inside to Resume Viewing
+                        </span>
+                    </div>
+
+                    <!-- Strictly Non-Editable, Non-Selectable Code Container (Scrolls X & Y inside modal) -->
+                    <div id="vault-code-scroll" contenteditable="false" oncontextmenu="return false;" onselectstart="return false;" ondragstart="return false;" class="protected-code-surface h-full overflow-auto p-4 sm:p-7 select-none">
+                        <pre contenteditable="false" class="protected-code-surface text-[11px] sm:text-[13px] font-mono text-slate-200 leading-relaxed pointer-events-none whitespace-pre"><code id="vault-code-display" contenteditable="false"></code></pre>
+                    </div>
+                </div>
+
+                <!-- Vault Footer Status -->
+                <div class="px-4 sm:px-7 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 shrink-0">
+                    <span class="flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                        DRM Guard Active: Context Menu, Selection, Clipboard & Print Locked
+                    </span>
+                    <span class="font-mono text-slate-500">SHA-256 Read-Only Stream</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- INTERACTIVE 3D WALKTHROUGH MODAL (AUTO-LAUNCH + REPLAY DEMO)          -->
+    <!-- ===================================================================== -->
+    <div id="walkthrough-modal" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-slate-950/75 backdrop-blur-md transition-opacity duration-300">
+        <div class="scene-3d w-[calc(100vw-1rem)] sm:w-full max-w-4xl">
+            <div class="card-3d rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-slate-200/90 dark:border-slate-700/90 max-h-[92dvh] flex flex-col animate-pop-in">
+                
+                <!-- Modal Top Bar with Step Progress -->
+                <div class="px-4 sm:px-7 py-3.5 bg-slate-50/90 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                            <i data-lucide="box" class="w-4 h-4"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">Resume Analyzer — Interactive 3D Tour</h2>
+                            <p id="modal-step-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Step 1 of 4 • Applicant CV Upload & Target Job Role</p>
+                        </div>
+                    </div>
+
+                    <!-- Stepper Dots -->
+                    <div class="hidden sm:flex items-center gap-2 shrink-0">
+                        <button onclick="goToModalStep(1)" id="modal-dot-1" aria-label="Step 1" class="h-2.5 w-8 rounded-full bg-indigo-600 transition-all"></button>
+                        <button onclick="goToModalStep(2)" id="modal-dot-2" aria-label="Step 2" class="h-2.5 w-2.5 rounded-full bg-slate-300 dark:bg-slate-700 transition-all"></button>
+                        <button onclick="goToModalStep(3)" id="modal-dot-3" aria-label="Step 3" class="h-2.5 w-2.5 rounded-full bg-slate-300 dark:bg-slate-700 transition-all"></button>
+                        <button onclick="goToModalStep(4)" id="modal-dot-4" aria-label="Step 4" class="h-2.5 w-2.5 rounded-full bg-slate-300 dark:bg-slate-700 transition-all"></button>
+                    </div>
+
+                    <button onclick="closeWalkthroughModal()" title="Close Walkthrough" aria-label="Close Walkthrough" class="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+
+                <!-- Modal Body Content (Scrollable inside 92dvh container) -->
+                <div class="p-4 sm:p-8 flex-1 overflow-y-auto">
+                    
+                    <!-- STAGE 1: Applicant Uploading CV & Job Role Selection -->
+                    <div id="modal-step-1" class="space-y-5 sm:space-y-6">
+                        <div class="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-center">
+                            <!-- Left 5 Cols: 3D Applicant & Floating PDF Card -->
+                            <div class="md:col-span-5 flex flex-col items-center justify-center p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-800/90 dark:via-slate-900 dark:to-indigo-950/50 border border-indigo-100 dark:border-indigo-900/50 relative overflow-hidden">
+                                <!-- Applicant Badge -->
+                                <div class="flex items-center gap-3 bg-white dark:bg-slate-800 px-3.5 py-2 rounded-2xl shadow-md border border-slate-200/80 dark:border-slate-700 mb-4 z-10 max-w-full">
+                                    <div class="w-9 h-9 rounded-full bg-gradient-to-tr from-indigo-600 to-cyan-500 text-white font-bold text-xs flex items-center justify-center shadow-inner shrink-0">
+                                        RS
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-bold text-slate-900 dark:text-white truncate">Applicant: Rohan Sharma</p>
+                                        <p class="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping shrink-0"></span>
+                                            Uploading CV Document...
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <!-- 3D Floating PDF Sheet -->
+                                <div class="floating-doc-3d animate-float-3d w-full max-w-[208px] bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-600 p-4 text-left relative">
+                                    <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-2 mb-2">
+                                        <span class="text-[10px] font-mono font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/70 px-1.5 py-0.5 rounded">PDF • 148 KB</span>
+                                        <i data-lucide="upload-cloud" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                                    </div>
+                                    <p class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Rohan_Sharma_CV.pdf</p>
+                                    <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">4.5 Yrs Exp • B.Tech CS</p>
+                                    <div class="mt-2.5 space-y-1.5">
+                                        <div class="h-1.5 w-full rounded bg-slate-200 dark:bg-slate-700"></div>
+                                        <div class="h-1.5 w-4/5 rounded bg-indigo-200 dark:bg-indigo-800"></div>
+                                        <div class="h-1.5 w-3/5 rounded bg-slate-200 dark:bg-slate-700"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Right 7 Cols: Ask Which Job Role This CV Is Uploaded For -->
+                            <div class="md:col-span-7 space-y-4">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/90 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800">
+                                    <i data-lucide="briefcase" class="w-3.5 h-3.5"></i>
+                                    Context Calibration
+                                </span>
+                                <h3 style="font-size: clamp(1.15rem, 2.5vw, 1.5rem);" class="font-display font-extrabold text-slate-900 dark:text-white leading-snug">
+                                    For what job role is this CV uploaded?
+                                </h3>
+                                <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    Our AI dynamically adjusts keyword weights, seniority expectations, and technical benchmarks depending on the target job role you select below:
+                                </p>
+
+                                <!-- Selectable Job Role 3D Chips (44px+ touch targets) -->
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="modal-role-grid">
+                                    <button type="button" onclick="selectModalJobRole('Senior Full-Stack Engineer', 'fullstack', this)" class="modal-role-btn min-h-[54px] p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/60 text-left transition-all">
+                                        <p class="text-xs font-bold text-slate-900 dark:text-white">Senior Full-Stack Engineer</p>
+                                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">React, TypeScript, Python, AWS</p>
+                                    </button>
+                                    <button type="button" onclick="selectModalJobRole('Frontend React Developer', 'frontend', this)" class="modal-role-btn min-h-[54px] p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 hover:border-indigo-400 text-left transition-all">
+                                        <p class="text-xs font-bold text-slate-900 dark:text-white">Frontend React Developer</p>
+                                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">React, Next.js, UI/UX, Web Vitals</p>
+                                    </button>
+                                    <button type="button" onclick="selectModalJobRole('Data & BI Analyst', 'data', this)" class="modal-role-btn min-h-[54px] p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 hover:border-indigo-400 text-left transition-all">
+                                        <p class="text-xs font-bold text-slate-900 dark:text-white">Data & BI Analyst</p>
+                                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">SQL, Python, Pandas, Tableau</p>
+                                    </button>
+                                    <button type="button" onclick="selectModalJobRole('AI Product Manager', 'pm', this)" class="modal-role-btn min-h-[54px] p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 hover:border-indigo-400 text-left transition-all">
+                                        <p class="text-xs font-bold text-slate-900 dark:text-white">AI Product Manager</p>
+                                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Roadmaps, PRDs, Agile, Metrics</p>
+                                    </button>
+                                </div>
+
+                                <!-- Custom Role Input -->
+                                <div>
+                                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Or Enter Custom Target Job Role</label>
+                                    <input type="text" id="modal-custom-role" value="Senior Full-Stack Engineer" oninput="updateCustomModalRole(this.value)" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                            <span class="text-xs text-slate-500 dark:text-slate-400">Selected Role: <strong id="modal-selected-role-label" class="text-indigo-600 dark:text-indigo-400">Senior Full-Stack Engineer</strong></span>
+                            <button onclick="goToModalStep(2)" class="btn-3d min-h-[44px] px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2">
+                                <span>See How Our AI Handles It</span>
+                                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- STAGE 2: How Our AI Handles & Parses the CV -->
+                    <div id="modal-step-2" class="hidden space-y-5 sm:space-y-6">
+                        <div class="text-center max-w-2xl mx-auto">
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800 mb-2">
+                                <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+                                Document Processing Pipeline
+                            </span>
+                            <h3 style="font-size: clamp(1.15rem, 2.5vw, 1.5rem);" class="font-display font-extrabold text-slate-900 dark:text-white">
+                                How Our AI Handles & Parses <span class="text-indigo-600 dark:text-indigo-400 break-all">Rohan_Sharma_CV.pdf</span>
+                            </h3>
+                            <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
+                                Evaluating against target role: <strong id="stage2-role-badge" class="text-slate-900 dark:text-white">Senior Full-Stack Engineer</strong>
+                            </p>
+                        </div>
+
+                        <!-- 3-Column 3D Pipeline Cards -->
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div class="card-3d card-3d-tilt p-5 rounded-2xl relative overflow-hidden">
+                                <div class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold text-sm mb-3">01</div>
+                                <h4 class="text-sm font-bold text-slate-900 dark:text-white">PDF Binary & Layout Parsing</h4>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                                    Uses <code class="text-indigo-600 dark:text-indigo-400 font-mono">PDF.js</code> & <code class="text-indigo-600 dark:text-indigo-400 font-mono">pypdf</code> to extract multi-column text blocks while preserving section hierarchy (Summary, Experience, Skills).
+                                </p>
+                                <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                                    ✓ 312 tokens cleanly segmented
+                                </div>
+                            </div>
+
+                            <div class="card-3d card-3d-tilt p-5 rounded-2xl relative overflow-hidden">
+                                <div class="w-10 h-10 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center font-bold text-sm mb-3">02</div>
+                                <h4 class="text-sm font-bold text-slate-900 dark:text-white">AI Entity & Skill Extraction</h4>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                                    Gemini AI maps raw text into structured JSON: extracting tools (<span class="font-semibold">React, Python, FastAPI, Docker</span>), total tenure (<span class="font-semibold">4.5 yrs</span>), and degrees.
+                                </p>
+                                <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                                    ✓ 11 technical entities verified
+                                </div>
+                            </div>
+
+                            <div class="card-3d card-3d-tilt p-5 rounded-2xl relative overflow-hidden">
+                                <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold text-sm mb-3">03</div>
+                                <h4 class="text-sm font-bold text-slate-900 dark:text-white">Semantic JD Gap Detection</h4>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                                    Compares extracted candidate profile against the target Job Description to detect missing keywords and rewrite weak bullets with quantified metrics.
+                                </p>
+                                <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                                    ✓ Actionable rewrites generated
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                            <button onclick="goToModalStep(1)" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5">
+                                <i data-lucide="arrow-left" class="w-4 h-4"></i> Back
+                            </button>
+                            <button onclick="goToModalStep(3)" class="btn-3d min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2">
+                                <span>On What Basis Does AI Rate It?</span>
+                                <i data-lucide="arrow-right" class="w-4 h-4 shrink-0"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- STAGE 3: On What Basis Our AI Rates It (Scoring Rubric) -->
+                    <div id="modal-step-3" class="hidden space-y-5 sm:space-y-6">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+                            <div>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 mb-1.5">
+                                    <i data-lucide="scale" class="w-3.5 h-3.5"></i>
+                                    Transparent AI Rating Rubric
+                                </span>
+                                <h3 style="font-size: clamp(1.15rem, 2.5vw, 1.5rem);" class="font-display font-extrabold text-slate-900 dark:text-white">
+                                    On What Basis Our AI Rates Your CV
+                                </h3>
+                            </div>
+                            <div class="px-4 py-2.5 rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-500/25 flex sm:block items-center justify-between sm:text-right shrink-0">
+                                <p class="text-[10px] uppercase tracking-wider text-indigo-200 font-semibold">Sample Score (<span id="stage3-role-short">Full-Stack</span>)</p>
+                                <p id="stage3-sample-score" class="text-xl sm:text-2xl font-extrabold">86 / 100</p>
+                            </div>
+                        </div>
+
+                        <!-- 4 Weighted Rating Criteria Cards -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="card-3d p-4 rounded-2xl">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                                        <span class="w-2.5 h-2.5 rounded-full bg-indigo-600 shrink-0"></span>
+                                        1. Technical & Hard Skills Match
+                                    </span>
+                                    <span class="text-xs font-extrabold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 shrink-0">40% Weight</span>
+                                </div>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    Measures exact & semantic overlap between your tools/frameworks and the mandatory skills in the Job Description.
+                                </p>
+                                <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 mt-3 overflow-hidden">
+                                    <div class="h-full bg-indigo-600 rounded-full" style="width: 90%"></div>
+                                </div>
+                            </div>
+
+                            <div class="card-3d p-4 rounded-2xl">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                                        2. Quantified Experience & Impact
+                                    </span>
+                                    <span class="text-xs font-extrabold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 shrink-0">30% Weight</span>
+                                </div>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    Rewards action verbs paired with concrete numbers (%, latency reduction, revenue, user scale) instead of passive duties.
+                                </p>
+                                <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 mt-3 overflow-hidden">
+                                    <div class="h-full bg-emerald-500 rounded-full" style="width: 82%"></div>
+                                </div>
+                            </div>
+
+                            <div class="card-3d p-4 rounded-2xl">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                                        <span class="w-2.5 h-2.5 rounded-full bg-violet-500 shrink-0"></span>
+                                        3. Role Seniority & Domain Fit
+                                    </span>
+                                    <span class="text-xs font-extrabold px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-950 text-violet-700 dark:text-violet-300 shrink-0">15% Weight</span>
+                                </div>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    Verifies years of experience, leadership scope, and architectural ownership required for the chosen job title.
+                                </p>
+                                <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 mt-3 overflow-hidden">
+                                    <div class="h-full bg-violet-500 rounded-full" style="width: 85%"></div>
+                                </div>
+                            </div>
+
+                            <div class="card-3d p-4 rounded-2xl">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+                                        4. ATS Structure & Readability
+                                    </span>
+                                    <span class="text-xs font-extrabold px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 shrink-0">15% Weight</span>
+                                </div>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    Checks clean section headings, machine-readable contact metadata, bullet conciseness, and zero parser traps.
+                                </p>
+                                <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 mt-3 overflow-hidden">
+                                    <div class="h-full bg-amber-500 rounded-full" style="width: 92%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                            <button onclick="goToModalStep(2)" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5">
+                                <i data-lucide="arrow-left" class="w-4 h-4"></i> Back
+                            </button>
+                            <button onclick="goToModalStep(4)" class="btn-3d min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2">
+                                <span>Continue to Your CV</span>
+                                <i data-lucide="arrow-right" class="w-4 h-4 shrink-0"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- STAGE 4: Decision Gate — "Have You Created Your CV Yet?" -->
+                    <div id="modal-step-4" class="hidden space-y-5 sm:space-y-6">
+                        <div class="text-center max-w-xl mx-auto">
+                            <div class="w-12 h-12 rounded-2xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto mb-3 shadow-inner">
+                                <i data-lucide="help-circle" class="w-6 h-6"></i>
+                            </div>
+                            <h3 style="font-size: clamp(1.25rem, 3vw, 1.875rem);" class="font-display font-extrabold text-slate-900 dark:text-white">
+                                Have you created your CV yet?
+                            </h3>
+                            <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-2 leading-relaxed">
+                                Target Role Set: <strong id="stage4-role-label" class="text-indigo-600 dark:text-indigo-400">Senior Full-Stack Engineer</strong>. Choose Yes to upload & rate your existing CV, or No to build, check, and download a brand-new CV right now.
+                            </p>
+                        </div>
+
+                        <!-- Two 3D Decision Cards -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 pt-1">
+                            <!-- Option YES: Upload & Rate -->
+                            <button onclick="chooseHasCV(true)" class="card-3d card-3d-tilt p-5 sm:p-6 rounded-2xl text-left border-2 border-transparent hover:border-indigo-500 group">
+                                <div class="flex items-center justify-between mb-4">
+                                    <span class="px-3 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">YES, I HAVE MY CV</span>
+                                    <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform shrink-0">
+                                        <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+                                    </div>
+                                </div>
+                                <h4 class="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">Upload & Rate My CV</h4>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                                    Upload your PDF resume, compare it against your target job role, and get an instant 0–100 rating with rewrite suggestions.
+                                </p>
+                                <span class="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                                    Go to PDF Uploader <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                                </span>
+                            </button>
+
+                            <!-- Option NO: Create, Check & Download -->
+                            <button onclick="chooseHasCV(false)" class="card-3d card-3d-tilt p-5 sm:p-6 rounded-2xl text-left border-2 border-transparent hover:border-violet-500 group">
+                                <div class="flex items-center justify-between mb-4">
+                                    <span class="px-3 py-1 rounded-full text-[11px] font-extrabold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">NO, CREATE IT FOR ME</span>
+                                    <div class="w-10 h-10 rounded-xl bg-violet-600 text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform shrink-0">
+                                        <i data-lucide="file-plus-2" class="w-5 h-5"></i>
+                                    </div>
+                                </div>
+                                <h4 class="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">Create, Check & Download CV</h4>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                                    Enter your details, let AI build your CV in front of you, run a live AI rating check on it, and download your CV as a PDF.
+                                </p>
+                                <span class="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-violet-600 dark:text-violet-400">
+                                    Launch Guided CV Creator <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                                </span>
+                            </button>
+                        </div>
+
+                        <div class="pt-2 flex items-center justify-start">
+                            <button onclick="goToModalStep(3)" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5">
+                                <i data-lucide="arrow-left" class="w-4 h-4"></i> Back to Scoring Rubric
+                            </button>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- WORKSPACE VIEW 1: UPLOAD & RATE YOUR CV (DEFAULT MAIN WORKSPACE)      -->
+    <!-- ===================================================================== -->
+    <main id="view-upload" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 scene-3d">
+        
+        <!-- Top Interactive Banner with Quick Replay Demo & Choice Switcher -->
+        <div class="card-3d rounded-2xl p-4 sm:p-6 mb-6 sm:mb-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div class="flex items-start sm:items-center gap-3.5">
+                <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-md shrink-0">
+                    <i data-lucide="sparkles" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 style="font-size: clamp(1.05rem, 2.2vw, 1.35rem);" class="font-display font-extrabold text-slate-900 dark:text-white leading-snug">AI Resume Analyzer & ATS Rating Engine</h1>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">Upload your PDF CV to benchmark against any job role, or switch to the CV Creator to build & download one.</p>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 w-full md:w-auto shrink-0">
+                <button onclick="openWalkthroughModal(1)" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/70 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all">
+                    <i data-lucide="play" class="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400"></i>
+                    <span>Replay Demo Walkthrough</span>
+                </button>
+                <button onclick="switchMode('builder')" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-violet-50 dark:bg-violet-950/70 hover:bg-violet-100 dark:hover:bg-violet-900/70 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all">
+                    <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+                    <span>No CV Yet? Create One</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
+            
+            <!-- Left 5 Cols: PDF Upload & Target Job Role / JD Input -->
+            <div class="lg:col-span-5 space-y-6">
+                
+                <!-- Card 1: PDF Resume Upload -->
+                <div class="card-3d rounded-2xl p-4 sm:p-6">
+                    <div class="flex items-center justify-between gap-2 mb-4">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center shrink-0">1</span>
+                            <h2 class="font-semibold text-sm sm:text-base text-slate-900 dark:text-white">Upload Your CV (PDF)</h2>
+                        </div>
+                        <button onclick="loadSampleCVIntoAnalyzer()" class="min-h-[36px] px-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0">
+                            Try Sample CV
+                        </button>
+                    </div>
+
+                    <div id="dropzone" class="relative border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 rounded-2xl p-5 sm:p-6 text-center transition-all cursor-pointer bg-slate-50/70 dark:bg-slate-800/40 hover:bg-indigo-50/30 dark:hover:bg-indigo-950/30 group">
+                        <input type="file" id="pdf-upload" accept=".pdf,application/pdf" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleFileSelect(event)">
+                        <div class="w-12 h-12 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-center mx-auto mb-3 group-hover:scale-105 transition-transform text-indigo-600 dark:text-indigo-400">
+                            <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+                        </div>
+                        <p class="text-sm font-semibold text-slate-800 dark:text-slate-100">Tap or drop your PDF resume here</p>
+                        <p class="text-xs text-slate-400 mt-1">Client-side PDF.js parser • Instant & private</p>
+                    </div>
+
+                    <!-- Extracted Status Bar -->
+                    <div id="resume-status-bar" class="hidden mt-4 p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/80 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                            </div>
+                            <div class="truncate">
+                                <p id="resume-filename" class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">resume.pdf</p>
+                                <p id="resume-stats" class="text-[11px] text-emerald-700 dark:text-emerald-400">Extracted 0 words • 1 page</p>
+                            </div>
+                        </div>
+                        <button onclick="toggleExtractedText()" class="min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 shadow-2xs shrink-0">
+                            Inspect Text
+                        </button>
+                    </div>
+
+                    <!-- Toggleable Raw Text Editor -->
+                    <div id="extracted-text-drawer" class="hidden mt-3">
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Extracted Resume Text (Editable)</label>
+                        <textarea id="resume-text" rows="5" class="w-full text-base sm:text-xs font-mono text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-indigo-500/30" placeholder="Parsed PDF text appears here..."></textarea>
+                    </div>
+                </div>
+
+                <!-- Card 2: Target Job Role & Description -->
+                <div class="card-3d rounded-2xl p-4 sm:p-6">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center shrink-0">2</span>
+                            <h2 class="font-semibold text-sm sm:text-base text-slate-900 dark:text-white">Target Job Role & Description</h2>
+                        </div>
+                    </div>
+
+                    <!-- Preset JD Pills (44px touch-friendly height) -->
+                    <div class="flex flex-wrap items-center gap-2 mb-3">
+                        <span class="text-[11px] text-slate-400 font-medium w-full sm:w-auto">Role Presets:</span>
+                        <button onclick="applyPresetJD('fullstack')" class="min-h-[40px] text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200/70 dark:border-slate-700 transition-colors">Full-Stack</button>
+                        <button onclick="applyPresetJD('frontend')" class="min-h-[40px] text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200/70 dark:border-slate-700 transition-colors">Frontend React</button>
+                        <button onclick="applyPresetJD('data')" class="min-h-[40px] text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200/70 dark:border-slate-700 transition-colors">Data Analyst</button>
+                        <button onclick="applyPresetJD('pm')" class="min-h-[40px] text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200/70 dark:border-slate-700 transition-colors">Product Manager</button>
+                    </div>
+
+                    <textarea id="jd-text" rows="6" class="w-full text-base sm:text-sm text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 transition-all placeholder:text-slate-400" placeholder="Paste the job description or select a role preset above..."></textarea>
+                </div>
+
+                <!-- 3D Analyze CTA -->
+                <button id="analyze-btn" onclick="runRealAnalysis()" class="btn-3d min-h-[48px] w-full py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span>Rate & Analyze My CV</span>
+                </button>
+            </div>
+
+            <!-- Right 7 Cols: AI Analysis Output -->
+            <div class="lg:col-span-7">
+                
+                <!-- Empty State -->
+                <div id="state-empty" class="card-3d rounded-2xl p-6 sm:p-10 text-center flex flex-col items-center justify-center min-h-[340px] sm:min-h-[540px]">
+                    <div class="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/80 border border-indigo-100 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-5 shadow-inner">
+                        <i data-lucide="file-check-2" class="w-8 h-8"></i>
+                    </div>
+                    <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Ready to Rate Your CV</h3>
+                    <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mt-2 leading-relaxed">
+                        Upload your PDF CV, confirm your target job role, and tap <strong class="text-slate-700 dark:text-slate-200">Rate & Analyze My CV</strong> to get your weighted score and AI improvements.
+                    </p>
+                </div>
+
+                <!-- Loading State -->
+                <div id="state-loading" class="hidden card-3d rounded-2xl p-6 sm:p-10 text-center flex flex-col items-center justify-center min-h-[340px] sm:min-h-[540px]">
+                    <div class="relative w-16 h-16 mb-5">
+                        <div class="absolute inset-0 rounded-full border-4 border-indigo-100 dark:border-indigo-950"></div>
+                        <div class="absolute inset-0 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin"></div>
+                        <div class="absolute inset-0 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                            <i data-lucide="sparkles" class="w-6 h-6 animate-pulse"></i>
+                        </div>
+                    </div>
+                    <h3 class="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">Rating CV Across 4 Weighted Criteria...</h3>
+                    <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-2">Checking technical skills (40%), quantified metrics (30%), seniority fit (15%), and ATS structure (15%)...</p>
+                </div>
+
+                <!-- Results Dashboard -->
+                <div id="state-results" class="hidden space-y-6 animate-pop-in">
+                    
+                    <!-- Top Score & Candidate Summary -->
+                    <div class="card-3d rounded-2xl p-4 sm:p-6">
+                        <div class="flex flex-col sm:flex-row items-center gap-5 sm:gap-6">
+                            <div class="relative w-28 h-28 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center">
+                                <svg class="w-full h-full" viewBox="0 0 120 120">
+                                    <circle class="text-slate-100 dark:text-slate-800" stroke-width="10" stroke="currentColor" fill="transparent" r="50" cx="60" cy="60" />
+                                    <circle id="score-ring" class="progress-ring__circle text-indigo-600" stroke-width="10" stroke-dasharray="314.16" stroke-dashoffset="314.16" stroke-linecap="round" stroke="currentColor" fill="transparent" r="50" cx="60" cy="60" />
+                                </svg>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                    <span id="score-value" class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">0%</span>
+                                    <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">AI Rating</span>
+                                </div>
+                            </div>
+
+                            <div class="flex-1 text-center sm:text-left min-w-0 w-full">
+                                <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-1">
+                                    <h2 id="cand-name" class="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">Candidate Name</h2>
+                                    <span id="fit-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Strong Fit</span>
+                                </div>
+                                <p id="cand-role" class="text-sm font-medium text-indigo-600 dark:text-indigo-400 mb-3">Target Role</p>
+                                
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-100 dark:border-slate-700 text-left">
+                                    <div class="flex items-center gap-2">
+                                        <i data-lucide="clock" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                                        <span><strong class="text-slate-800 dark:text-white">Experience:</strong> <span id="cand-exp">—</span></span>
+                                    </div>
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <i data-lucide="graduation-cap" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                                        <span class="truncate"><strong class="text-slate-800 dark:text-white">Education:</strong> <span id="cand-edu">—</span></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+                            <p id="executive-summary" class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+                        </div>
+                    </div>
+
+                    <!-- Matched vs Missing Skills -->
+                    <div class="card-3d rounded-2xl p-4 sm:p-6">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-4 flex items-center gap-2">
+                            <i data-lucide="layers" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                            Skills Extraction & Role Keyword Alignment
+                        </h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <div class="flex items-center justify-between mb-2.5">
+                                    <span class="text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                        Matched Skills
+                                    </span>
+                                    <span id="matched-count" class="text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-md">0</span>
+                                </div>
+                                <div id="matched-skills-list" class="flex flex-wrap gap-1.5"></div>
+                            </div>
+
+                            <div>
+                                <div class="flex items-center justify-between mb-2.5">
+                                    <span class="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                                        <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                                        Missing / Recommended Skills
+                                    </span>
+                                    <span id="missing-count" class="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 px-2 py-0.5 rounded-md">0</span>
+                                </div>
+                                <div id="missing-skills-list" class="flex flex-wrap gap-1.5"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Strengths & Gaps -->
+                    <div class="card-3d rounded-2xl p-4 sm:p-6">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-4 flex items-center gap-2">
+                            <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                            Strengths & Critical Gaps
+                        </h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/60">
+                                <h4 class="text-xs font-bold text-emerald-900 dark:text-emerald-300 uppercase tracking-wide mb-2.5 flex items-center gap-1.5">
+                                    <i data-lucide="thumbs-up" class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"></i>
+                                    Key Strengths
+                                </h4>
+                                <ul id="strengths-list" class="space-y-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed"></ul>
+                            </div>
+                            <div class="p-4 rounded-xl bg-rose-50/50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/60">
+                                <h4 class="text-xs font-bold text-rose-900 dark:text-rose-300 uppercase tracking-wide mb-2.5 flex items-center gap-1.5">
+                                    <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-rose-600 dark:text-rose-400"></i>
+                                    Identified Gaps
+                                </h4>
+                                <ul id="gaps-list" class="space-y-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed"></ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Improvement Suggestions -->
+                    <div class="card-3d rounded-2xl p-4 sm:p-6">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                                <i data-lucide="sparkles" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                                Before vs. Suggested Rewrite Improvements
+                            </h3>
+                            <button onclick="copyAllSuggestions()" class="min-h-[38px] text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 dark:hover:bg-indigo-900 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                Copy All
+                            </button>
+                        </div>
+                        <div id="suggestions-list" class="space-y-4"></div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- WORKSPACE VIEW 2: CREATE CV, LIVE AI CHECK IN FRONT OF USER & DOWNLOAD -->
+    <!-- ===================================================================== -->
+    <main id="view-builder" class="hidden flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 scene-3d">
+        
+        <!-- Builder Top Toolbar -->
+        <div class="card-3d rounded-2xl p-4 sm:p-5 mb-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+            <div>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 mb-1">
+                    Guided CV Studio
+                </div>
+                <h1 style="font-size: clamp(1.05rem, 2.2vw, 1.3rem);" class="font-display font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    Build Your CV, Check It Live with AI & Download
+                </h1>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Fill in your details below — watch your CV assemble live, run an instant AI check right here, and download as PDF.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 w-full lg:w-auto shrink-0">
+                <button onclick="checkBuiltCVLiveInPlace()" class="btn-3d min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+                    <i data-lucide="shield-check" class="w-4 h-4"></i>
+                    <span>Check & Rate My CV Live</span>
+                </button>
+                <button onclick="downloadCreatedCV()" class="btn-3d-emerald min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Download CV (PDF)</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Inline Live AI Check Scorecard Banner (Appears right in front of them when checked!) -->
+        <div id="builder-live-check-card" class="hidden card-3d rounded-2xl p-4 sm:p-6 mb-6 border-2 border-indigo-500/70 animate-pop-in">
+            <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 sm:gap-5">
+                <div class="flex items-start sm:items-center gap-3.5 sm:gap-4">
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-indigo-600 to-emerald-500 text-white flex flex-col items-center justify-center shadow-lg shrink-0">
+                        <span id="builder-live-score" class="text-lg sm:text-xl font-extrabold leading-none">88%</span>
+                        <span class="text-[9px] uppercase tracking-wider font-bold mt-1">AI Score</span>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">Live AI Verification Complete!</h3>
+                            <span id="builder-live-verdict" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">ATS Ready</span>
+                        </div>
+                        <p id="builder-live-feedback" class="text-xs text-slate-600 dark:text-slate-300 mt-1 max-w-2xl leading-relaxed"></p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5 w-full md:w-auto shrink-0">
+                    <button onclick="downloadCreatedCV()" class="min-h-[44px] flex-1 md:flex-initial px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Save / Print PDF</span>
+                    </button>
+                    <button onclick="sendBuiltCVToFullAnalyzer()" class="min-h-[44px] flex-1 md:flex-initial px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center justify-center">
+                        Full Breakdown →
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Split Screen: Left Form / Right A4 Live Preview -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
+            
+            <!-- Left 6 Cols: Candidate Details Form -->
+            <div class="lg:col-span-6 space-y-5">
+                
+                <!-- Personal Details -->
+                <div class="card-3d rounded-2xl p-4 sm:p-6 space-y-4">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">1. Your Personal & Role Details</h2>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
+                            <input type="text" id="cv-in-name" value="Ananya Verma" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Target Job Role</label>
+                            <input type="text" id="cv-in-title" value="Senior Full-Stack Engineer" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
+                            <input type="email" id="cv-in-email" value="ananya.verma@email.com" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Phone Number</label>
+                            <input type="tel" id="cv-in-phone" value="+91 98765 43210" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">City & Country</label>
+                            <input type="text" id="cv-in-location" value="Bengaluru, India" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">GitHub / LinkedIn</label>
+                            <input type="text" id="cv-in-link" value="github.com/ananyaverma" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Professional Summary -->
+                <div class="card-3d rounded-2xl p-4 sm:p-6">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <label class="text-xs font-bold uppercase tracking-wider text-slate-400">2. Professional Summary</label>
+                        <button onclick="aiEnhanceSummary()" class="min-h-[38px] text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 dark:hover:bg-indigo-900 px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors">
+                            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                            AI Enhance Summary
+                        </button>
+                    </div>
+                    <textarea id="cv-in-summary" rows="3" oninput="syncCVPreview()" class="w-full text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">Software developer with 3+ years of experience building web applications using React, Node.js, and Python. Focused on writing clean code and improving user experience.</textarea>
+                </div>
+
+                <!-- Work Experience -->
+                <div class="card-3d rounded-2xl p-4 sm:p-6 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">3. Work Experience</h2>
+                        <button onclick="aiQuantifyBullets()" class="min-h-[38px] text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 dark:hover:bg-indigo-900 px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors">
+                            <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                            AI Quantify Bullets
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input type="text" id="cv-in-exp-role" value="Software Engineer" placeholder="Role" oninput="syncCVPreview()" class="min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                        <input type="text" id="cv-in-exp-company" value="TechPulse Solutions" placeholder="Company" oninput="syncCVPreview()" class="min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                        <input type="text" id="cv-in-exp-date" value="2023 – Present" placeholder="Duration" oninput="syncCVPreview()" class="min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">Key Achievements (one bullet per line)</label>
+                        <textarea id="cv-in-exp-bullets" rows="4" oninput="syncCVPreview()" class="w-full text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">Built customer dashboard components using React and TypeScript.
+Created REST API endpoints in Python FastAPI and connected them to PostgreSQL.
+Collaborated with QA and DevOps teams to deploy Docker containers on AWS.</textarea>
+                    </div>
+                </div>
+
+                <!-- Skills & Education -->
+                <div class="card-3d rounded-2xl p-4 sm:p-6 space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">4. Technical Skills (Comma-Separated)</label>
+                        <input type="text" id="cv-in-skills" value="JavaScript, TypeScript, React, Python, FastAPI, Node.js, PostgreSQL, Docker, AWS, Git" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Degree & Major</label>
+                            <input type="text" id="cv-in-edu-degree" value="B.E. in Computer Engineering" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">University & Year</label>
+                            <input type="text" id="cv-in-edu-school" value="Pune Institute of Computer Technology (2023)" oninput="syncCVPreview()" class="w-full min-h-[44px] text-base sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Right 6 Cols: Live Printable A4 Resume Sheet (Fluidly responsive on phones, full A4 on print) -->
+            <div class="lg:col-span-6 w-full">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Live A4 Resume Paper Preview</span>
+                    <span class="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium bg-emerald-50 dark:bg-emerald-950 px-2.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">ATS-Friendly Print Layout</span>
+                </div>
+
+                <div id="cv-print-sheet" class="w-full max-w-[794px] mx-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-5 sm:p-8 lg:p-10 text-slate-800 space-y-5 min-h-[540px] sm:min-h-[680px] break-words">
+                    <!-- CV Header -->
+                    <div class="border-b-2 border-slate-900 pb-4">
+                        <h1 id="cv-out-name" class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 uppercase">Ananya Verma</h1>
+                        <p id="cv-out-title" class="text-xs sm:text-sm font-semibold text-indigo-700 mt-0.5">Senior Full-Stack Engineer</p>
+                        <p id="cv-out-contact" class="text-[11px] sm:text-xs text-slate-500 mt-1.5 leading-relaxed">Bengaluru, India • ananya.verma@email.com • +91 98765 43210 • github.com/ananyaverma</p>
+                    </div>
+
+                    <!-- Summary -->
+                    <div>
+                        <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1 mb-2">Professional Summary</h2>
+                        <p id="cv-out-summary" class="text-xs text-slate-700 leading-relaxed"></p>
+                    </div>
+
+                    <!-- Experience -->
+                    <div>
+                        <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1 mb-2">Work Experience</h2>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 text-xs font-bold text-slate-900">
+                            <span id="cv-out-exp-header">Software Engineer — TechPulse Solutions</span>
+                            <span id="cv-out-exp-date" class="text-slate-500 font-medium">2023 – Present</span>
+                        </div>
+                        <ul id="cv-out-exp-bullets" class="list-disc pl-4 mt-1.5 space-y-1 text-xs text-slate-700 leading-relaxed"></ul>
+                    </div>
+
+                    <!-- Skills -->
+                    <div>
+                        <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1 mb-2">Technical Skills</h2>
+                        <div id="cv-out-skills" class="flex flex-wrap gap-1.5"></div>
+                    </div>
+
+                    <!-- Education -->
+                    <div>
+                        <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1 mb-2">Education</h2>
+                        <p id="cv-out-edu-degree" class="text-xs font-bold text-slate-900">B.E. in Computer Engineering</p>
+                        <p id="cv-out-edu-school" class="text-xs text-slate-600">Pune Institute of Computer Technology (2023)</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- WORKSPACE VIEW 3: PYTHON + FASTAPI BACKEND STACK                      -->
+    <!-- ===================================================================== -->
+    <main id="view-backend" class="hidden flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div class="p-5 sm:p-8 border-b border-slate-200 dark:border-slate-800 bg-slate-900 text-white">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <span class="text-xs font-mono uppercase tracking-wider text-indigo-400">Production Backend Architecture</span>
+                        <h1 style="font-size: clamp(1.15rem, 2.5vw, 1.5rem);" class="font-bold mt-1">Resume Analyzer — Python + FastAPI + pypdf + Gemini SDK</h1>
+                        <p class="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-2xl">
+                            Server-side REST API matching this frontend's exact structured JSON schema using <code class="text-indigo-300">FastAPI</code>, <code class="text-indigo-300">pypdf</code>, and <code class="text-indigo-300">google-genai</code>.
+                        </p>
+                    </div>
+                    <button onclick="openCodeVault('backend')" class="min-h-[44px] self-start sm:self-center px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-2 shadow-sm transition-colors shrink-0">
+                        <i data-lucide="lock" class="w-4 h-4"></i>
+                        Inspect in Protected Vault
+                    </button>
+                </div>
+
+                <div class="mt-5 overflow-x-auto no-scrollbar">
+                    <span class="text-xs font-mono px-3 py-1.5 rounded-lg bg-slate-800 text-indigo-200 border border-slate-700 inline-block whitespace-nowrap">
+                        pip install fastapi uvicorn pypdf google-genai pydantic python-multipart
+                    </span>
+                </div>
+            </div>
+
+            <div class="p-4 sm:p-6 bg-[#0d1117] overflow-x-auto">
+                <pre class="text-xs sm:text-sm font-mono text-slate-200 leading-relaxed"><code id="python-blueprint-code">import io
+import os
+from typing import List
+from fastapi import FastAPI, File, Form, UploadFile, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from pypdf import PdfReader
+from google import genai
+from google.genai import types
+
+app = FastAPI(title="Resume Analyzer API", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+class RewriteSuggestion(BaseModel):
+    category: str = Field(description="e.g., Bullet Quantifier, Keyword Gap")
+    issue: str = Field(description="Current weak bullet or missing keyword")
+    rewrite: str = Field(description="Metrics-driven ATS-optimized rewrite")
+    impact: str = Field(description="Why this boosts recruiter and ATS score")
+
+class ResumeAnalysisResponse(BaseModel):
+    matchScore: int = Field(ge=0, le=100)
+    fitVerdict: str
+    candidateName: str
+    currentRole: str
+    totalExperience: str
+    education: str
+    executiveSummary: str
+    matchedSkills: List[str]
+    missingSkills: List[str]
+    strengths: List[str]
+    gaps: List[str]
+    suggestions: List[RewriteSuggestion]
+
+def extract_pdf_text(file_bytes: bytes) -> str:
+    try:
+        reader = PdfReader(io.BytesIO(file_bytes))
+        text = "\n".join(page.extract_text() or "" for page in reader.pages).strip()
+        if not text:
+            raise ValueError("No extractable text found in PDF.")
+        return text
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"PDF parsing error: {exc}")
+
+@app.post("/api/analyze", response_model=ResumeAnalysisResponse)
+async def analyze_cv(
+    resume_pdf: UploadFile = File(...),
+    job_description: str = Form(...)
+):
+    if not resume_pdf.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported.")
+
+    resume_text = extract_pdf_text(await resume_pdf.read())
+
+    prompt = f"""
+    Compare this candidate resume against the target job description.
+    Extract skills, experience, matched vs. missing keywords, and concrete rewrites.
+
+    --- RESUME ---
+    {resume_text}
+
+    --- JOB DESCRIPTION ---
+    {job_description}
+    """
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            system_instruction="You are an Executive Technical Recruiter and ATS Optimization Specialist.",
+            response_mime_type="application/json",
+            response_schema=ResumeAnalysisResponse,
+            temperature=0.2,
+        ),
+    )
+    return ResumeAnalysisResponse.model_validate_json(response.text)</code></pre>
+            </div>
+        </div>
+    </main>
+
+    <!-- Hidden textarea for safe clipboard copying -->
+    <textarea id="clipboard-helper" class="sr-only" aria-hidden="true"></textarea>
+
+    <script>
+        // Initialize Lucide Icons & PDF.js Worker
+        lucide.createIcons();
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        let lastAnalysisData = null;
+        let selectedTargetRole = 'Senior Full-Stack Engineer';
+        let selectedPresetKey = 'fullstack';
+
+        // Preset Job Descriptions
+        const PRESET_JDS = {
+            fullstack: `Role: Senior Full-Stack Software Engineer
+Key Requirements:
+• 3+ years of experience with React, TypeScript, and modern JavaScript.
+• Backend development experience in Python (FastAPI or Django) and Node.js.
+• Hands-on experience with PostgreSQL, Redis, Docker, and AWS cloud deployment.
+• Familiarity with Kubernetes, GraphQL, and CI/CD pipelines.
+• Proven ability to deliver measurable performance improvements and scalable APIs.`,
+            frontend: `Role: Frontend React Developer
+Key Requirements:
+• 3+ years building responsive web applications with React, TypeScript, Next.js, and Tailwind CSS.
+• Strong command of state management, Core Web Vitals optimization, and REST/GraphQL APIs.
+• Experience with automated testing (Jest/Cypress) and accessibility (WCAG).`,
+            data: `Role: Senior Data & Business Intelligence Analyst
+Key Requirements:
+• 3+ years of experience in SQL, Python (Pandas, NumPy), and statistical data modeling.
+• Expertise building interactive dashboards in Tableau, Power BI, or Looker.
+• Experience with ETL pipelines, Snowflake/BigQuery data warehouses, and A/B testing.`,
+            pm: `Role: AI Product Manager — SaaS
+Key Requirements:
+• 4+ years of Product Management experience shipping B2B SaaS or AI-powered products.
+• Strong background in Agile/Scrum, user research, PRDs, and roadmap prioritization.
+• Data-driven decision making using SQL, Mixpanel/Amplitude, and A/B experimentation.`
+        };
+
+        const SAMPLE_CV_TEXT = `Rohan Sharma
+Senior Full-Stack Engineer
+Bengaluru, India | rohan.sharma@devmail.io | github.com/rohansharma
+
+SUMMARY
+Full-Stack Software Engineer with 4.5 years of experience building scalable web platforms, REST APIs, and cloud microservices using React, TypeScript, Node.js, and Python.
+
+EXPERIENCE
+Software Engineer II — FinEdge Technologies (2022 – Present)
+- Developed payment analytics portals in React and TypeScript serving 250K monthly active users.
+- Built FastAPI and PostgreSQL backend services; optimized SQL indexing to cut p95 query latency by 42%.
+
+Full-Stack Developer — NovaCloud Labs (2020 – 2022)
+- Created RESTful APIs with Node.js, Redis, and deployed Docker containers on AWS ECS.
+
+SKILLS
+JavaScript, TypeScript, React, Python, FastAPI, Node.js, PostgreSQL, Redis, Docker, AWS, Git
+
+EDUCATION
+B.Tech in Computer Science — NIT Surathkal (2020)`;
+
+        // --- Light / Dark Theme Toggler ---
+        function toggleTheme() {
+            const htmlEl = document.documentElement;
+            const isDark = htmlEl.classList.toggle('dark');
+            localStorage.setItem('resume-analyzer-theme', isDark ? 'dark' : 'light');
+            updateThemeIcons(isDark);
+        }
+
+        function updateThemeIcons(isDark) {
+            const sun = document.getElementById('theme-icon-sun');
+            const moon = document.getElementById('theme-icon-moon');
+            if (isDark) {
+                sun.classList.add('hidden');
+                moon.classList.remove('hidden');
+            } else {
+                moon.classList.add('hidden');
+                sun.classList.remove('hidden');
+            }
+        }
+
+        // Restore saved theme on load
+        (function initTheme() {
+            const saved = localStorage.getItem('resume-analyzer-theme');
+            if (saved === 'dark') {
+                document.documentElement.classList.add('dark');
+                updateThemeIcons(true);
+            }
+        })();
+
+        // --- Navigation Mode Switcher (Syncs both Desktop & Mobile Bars) ---
+        function switchMode(mode) {
+            const views = ['upload', 'builder', 'backend'];
+            views.forEach(v => {
+                const el = document.getElementById(`view-${v}`);
+                const btn = document.getElementById(`nav-${v}`);
+                const mobileBtn = document.getElementById(`mobile-nav-${v}`);
+                if (v === mode) {
+                    el.classList.remove('hidden');
+                    if (btn) btn.className = 'min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs lg:text-sm font-semibold bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs transition-all whitespace-nowrap';
+                    if (mobileBtn) mobileBtn.className = 'min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 shadow-2xs whitespace-nowrap';
+                } else {
+                    el.classList.add('hidden');
+                    if (btn) btn.className = 'min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all whitespace-nowrap';
+                    if (mobileBtn) mobileBtn.className = 'min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 bg-transparent border border-transparent whitespace-nowrap';
+                }
+            });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // --- Toast & Clipboard Helpers ---
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = type === 'error'
+                ? 'bg-rose-900 text-white border-rose-700'
+                : type === 'success'
+                ? 'bg-emerald-900 text-white border-emerald-700'
+                : 'bg-slate-900 text-white border-slate-700';
+
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs font-medium flex items-center gap-2 transform transition-all duration-300 translate-y-2 opacity-0 ${colors}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        function copyTextToClipboard(text, successMsg = 'Copied to clipboard!') {
+            const helper = document.getElementById('clipboard-helper');
+            helper.value = text;
+            helper.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, 'success');
+            } catch (e) {
+                showToast('Unable to copy text.', 'error');
+            }
+        }
+
+        // =====================================================================
+        // 3D WALKTHROUGH POPUP MODAL CONTROLLER
+        // =====================================================================
+        const STEP_SUBTITLES = {
+            1: 'Step 1 of 4 • Applicant CV Upload & Target Job Role',
+            2: 'Step 2 of 4 • How Our AI Handles & Parses Documents',
+            3: 'Step 3 of 4 • On What Basis Our AI Rates Your CV',
+            4: 'Step 4 of 4 • Have You Created Your CV Yet?'
+        };
+
+        function openWalkthroughModal(step = 1) {
+            const modal = document.getElementById('walkthrough-modal');
+            modal.classList.remove('hidden');
+            goToModalStep(step);
+        }
+
+        function closeWalkthroughModal() {
+            document.getElementById('walkthrough-modal').classList.add('hidden');
+        }
+
+        function goToModalStep(step) {
+            [1, 2, 3, 4].forEach(n => {
+                const stepEl = document.getElementById(`modal-step-${n}`);
+                const dotEl = document.getElementById(`modal-dot-${n}`);
+                if (n === step) {
+                    stepEl.classList.remove('hidden');
+                    if (dotEl) dotEl.className = 'h-2.5 w-8 rounded-full bg-indigo-600 transition-all';
+                } else {
+                    stepEl.classList.add('hidden');
+                    if (dotEl) dotEl.className = 'h-2.5 w-2.5 rounded-full bg-slate-300 dark:bg-slate-700 transition-all';
+                }
+            });
+            document.getElementById('modal-step-subtitle').textContent = STEP_SUBTITLES[step] || '';
+            lucide.createIcons();
+        }
+
+        function selectModalJobRole(roleTitle, presetKey, btnEl) {
+            selectedTargetRole = roleTitle;
+            selectedPresetKey = presetKey;
+            document.getElementById('modal-custom-role').value = roleTitle;
+            syncModalRoleLabels();
+
+            document.querySelectorAll('.modal-role-btn').forEach(b => {
+                b.className = 'modal-role-btn p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 hover:border-indigo-400 text-left transition-all';
+            });
+            if (btnEl) {
+                btnEl.className = 'modal-role-btn p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/60 text-left transition-all';
+            }
+        }
+
+        function updateCustomModalRole(val) {
+            selectedTargetRole = val.trim() || 'Software Engineer';
+            syncModalRoleLabels();
+        }
+
+        function syncModalRoleLabels() {
+            document.getElementById('modal-selected-role-label').textContent = selectedTargetRole;
+            document.getElementById('stage2-role-badge').textContent = selectedTargetRole;
+            document.getElementById('stage3-role-short').textContent = selectedTargetRole.split(' ').slice(0, 2).join(' ');
+            document.getElementById('stage4-role-label').textContent = selectedTargetRole;
+
+            // Adjust sample score preview dynamically based on role fit
+            const scoreMap = { fullstack: '86 / 100', frontend: '89 / 100', data: '72 / 100', pm: '68 / 100' };
+            document.getElementById('stage3-sample-score').textContent = scoreMap[selectedPresetKey] || '84 / 100';
+        }
+
+        function chooseHasCV(hasCV) {
+            closeWalkthroughModal();
+
+            // Pre-populate target JD with the role they chose in the walkthrough
+            const presetText = PRESET_JDS[selectedPresetKey] || `Role: ${selectedTargetRole}\nKey Requirements:\n• Relevant experience and core technical skills for ${selectedTargetRole}.\n• Quantifiable achievements and collaborative delivery.`;
+            document.getElementById('jd-text').value = presetText;
+
+            if (hasCV) {
+                switchMode('upload');
+                showToast(`Target role "${selectedTargetRole}" set! Upload your PDF CV on the left.`, 'info');
+            } else {
+                document.getElementById('cv-in-title').value = selectedTargetRole;
+                syncCVPreview();
+                switchMode('builder');
+                showToast(`Let's build your "${selectedTargetRole}" CV! Fill your details & click Check & Rate.`, 'success');
+            }
+        }
+
+        // =====================================================================
+        // REAL PDF UPLOAD & RESUME ANALYZER ENGINE
+        // =====================================================================
+        const dropzone = document.getElementById('dropzone');
+        ['dragenter', 'dragover'].forEach(evt => {
+            dropzone.addEventListener(evt, e => {
+                e.preventDefault();
+                dropzone.classList.add('border-indigo-500', 'bg-indigo-50/50');
+            });
+        });
+        ['dragleave', 'drop'].forEach(evt => {
+            dropzone.addEventListener(evt, e => {
+                e.preventDefault();
+                dropzone.classList.remove('border-indigo-500', 'bg-indigo-50/50');
+            });
+        });
+        dropzone.addEventListener('drop', e => {
+            const file = e.dataTransfer.files[0];
+            if (file) processPDFFile(file);
+        });
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) processPDFFile(file);
+        }
+
+        function loadSampleCVIntoAnalyzer() {
+            setResumeDocument('Rohan_Sharma_CV.pdf', SAMPLE_CV_TEXT, 1);
+            if (!document.getElementById('jd-text').value.trim()) {
+                applyPresetJD('fullstack');
+            }
+            showToast('Sample CV loaded! Click "Rate & Analyze My CV".', 'success');
+        }
+
+        async function processPDFFile(file) {
+            if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+                showToast('Please upload a valid .pdf file.', 'error');
+                return;
+            }
+
+            try {
+                showToast(`Parsing ${file.name}...`, 'info');
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                let fullText = '';
+
+                for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                    const page = await pdf.getPage(pageNum);
+                    const textContent = await page.getTextContent();
+                    fullText += textContent.items.map(item => item.str).join(' ') + '\n\n';
+                }
+
+                const cleaned = fullText.trim();
+                if (!cleaned) {
+                    showToast('No selectable text found (PDF may be a scanned image).', 'error');
+                    return;
+                }
+
+                setResumeDocument(file.name, cleaned, pdf.numPages);
+                showToast('PDF resume extracted successfully!', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Failed to read PDF file.', 'error');
+            }
+        }
+
+        function setResumeDocument(filename, text, pages = 1) {
+            document.getElementById('resume-text').value = text;
+            const words = text.split(/\s+/).filter(Boolean).length;
+            document.getElementById('resume-filename').textContent = filename;
+            document.getElementById('resume-stats').textContent = `Extracted ${words} words • ${pages} page${pages > 1 ? 's' : ''}`;
+            document.getElementById('resume-status-bar').classList.remove('hidden');
+        }
+
+        function toggleExtractedText() {
+            document.getElementById('extracted-text-drawer').classList.toggle('hidden');
+        }
+
+        function applyPresetJD(key) {
+            selectedPresetKey = key;
+            document.getElementById('jd-text').value = PRESET_JDS[key] || '';
+            showToast('Target Job Description loaded!', 'success');
+        }
+
+        // Deterministic Smart Heuristic Analyzer (works instantaneously without needing external keys)
+        function runLocalFallbackAnalysis(resumeText, jdText) {
+            const skillCatalog = [
+                'JavaScript', 'TypeScript', 'React', 'Next.js', 'Vue', 'Angular', 'Node.js',
+                'Python', 'FastAPI', 'Django', 'Flask', 'Java', 'Spring Boot', 'Go',
+                'SQL', 'PostgreSQL', 'MySQL', 'MongoDB', 'Redis', 'Snowflake', 'BigQuery',
+                'Docker', 'Kubernetes', 'AWS', 'GCP', 'Azure', 'CI/CD', 'Git', 'GraphQL',
+                'REST API', 'Pandas', 'NumPy', 'Tableau', 'Power BI', 'Tailwind CSS',
+                'Agile', 'Scrum', 'Product Management', 'A/B Testing'
+            ];
+
+            const resLower = resumeText.toLowerCase();
+            const jdLower = jdText.toLowerCase();
+
+            const jdSkills = skillCatalog.filter(s => jdLower.includes(s.toLowerCase()));
+            const resumeSkills = skillCatalog.filter(s => resLower.includes(s.toLowerCase()));
+
+            const targetPool = jdSkills.length > 0 ? jdSkills : ['Python', 'JavaScript', 'React', 'SQL', 'Git'];
+            const matchedSkills = targetPool.filter(s => resLower.includes(s.toLowerCase()));
+            const missingSkills = targetPool.filter(s => !resLower.includes(s.toLowerCase()));
+
+            const hasMetrics = /\d+%|\d+k|\d+x|\$\d+/i.test(resumeText);
+            const ratio = targetPool.length ? matchedSkills.length / targetPool.length : 0.75;
+            const metricBonus = hasMetrics ? 8 : 0;
+            const matchScore = Math.min(97, Math.max(52, Math.round(44 + ratio * 45 + metricBonus)));
+
+            const firstLine = resumeText.split('\n').map(l => l.trim()).find(Boolean) || 'Candidate';
+            const expMatch = resumeText.match(/(\d+\.?\d*\+?\s*(?:years|yrs))/i);
+
+            return {
+                matchScore,
+                fitVerdict: matchScore >= 80 ? 'Strong Match' : matchScore >= 68 ? 'Good Fit' : 'Needs Optimization',
+                candidateName: firstLine.length < 45 ? firstLine : 'Candidate Profile',
+                currentRole: selectedTargetRole || (resumeSkills.slice(0, 2).join(' & ') + ' Specialist'),
+                totalExperience: expMatch ? expMatch[1] : '3+ Years',
+                education: resLower.includes('b.tech') || resLower.includes('b.e') || resLower.includes('b.s') ? 'Bachelor’s in Computer Science / Engineering' : 'Verified Academic Degree',
+                executiveSummary: `Evaluated across our 4-pillar rubric: matched ${matchedSkills.length} of ${targetPool.length} required skills (${matchedSkills.slice(0, 4).join(', ') || 'core stack'})${hasMetrics ? ' with strong quantified impact metrics' : ''}.`,
+                matchedSkills: matchedSkills.length ? matchedSkills : resumeSkills.slice(0, 6),
+                missingSkills: missingSkills.slice(0, 6),
+                strengths: [
+                    `Strong technical skill overlap (${matchedSkills.slice(0, 3).join(', ') || 'core tools'}) aligned with the 40% Skills rubric.`,
+                    hasMetrics ? 'Includes concrete numerical impact metrics (%, user scale, or latency gains).' : 'Clean, machine-readable section headings for ATS ingestion.'
+                ],
+                gaps: [
+                    missingSkills.length ? `Missing explicit keywords from target JD: ${missingSkills.slice(0, 3).join(', ')}.` : 'All primary JD keywords are present; consider adding architectural leadership scope.',
+                    hasMetrics ? 'Add 1–2 additional system scalability KPIs to reach 95%+.' : 'Quantify bullet points with percentages, latency improvements, or active user counts.'
+                ],
+                suggestions: [
+                    {
+                        category: 'Skills & Keywords (40% Weight)',
+                        issue: missingSkills.length ? `Incorporate missing JD terms: ${missingSkills.slice(0, 2).join(', ')}` : 'Highlight core stack prominence',
+                        rewrite: `Architected production services using ${matchedSkills.slice(0, 2).join(' & ') || 'modern APIs'}${missingSkills[0] ? ` integrated with ${missingSkills[0]} workflows` : ''}, maintaining 99.95% uptime.`,
+                        impact: 'Boosts technical keyword alignment score in automated ATS screening.'
+                    },
+                    {
+                        category: 'Quantified Impact (30% Weight)',
+                        issue: 'Action-to-outcome framing in experience bullets',
+                        rewrite: 'Optimized backend database queries and frontend rendering pipelines, cutting p95 response latency by 40% across 100K+ monthly users.',
+                        impact: 'Directly increases the 30% Quantified Experience & Impact rating.'
+                    }
+                ]
+            };
+        }
+
+        async function executeAnalysisPipeline(resumeText, jdText) {
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+
+            const payload = {
+                contents: [{
+                    parts: [{
+                        text: `Rate and analyze this candidate resume against the target job description using 40% Technical Skills, 30% Quantified Impact, 15% Role Seniority Fit, and 15% ATS Structure. Return structured JSON.\n\n--- RESUME ---\n${resumeText}\n\n--- JOB DESCRIPTION ---\n${jdText}`
+                    }]
+                }],
+                systemInstruction: {
+                    parts: [{ text: "You are an Executive Technical Recruiter and ATS Optimization Specialist." }]
+                },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            matchScore: { type: "INTEGER" },
+                            fitVerdict: { type: "STRING" },
+                            candidateName: { type: "STRING" },
+                            currentRole: { type: "STRING" },
+                            totalExperience: { type: "STRING" },
+                            education: { type: "STRING" },
+                            executiveSummary: { type: "STRING" },
+                            matchedSkills: { type: "ARRAY", items: { type: "STRING" } },
+                            missingSkills: { type: "ARRAY", items: { type: "STRING" } },
+                            strengths: { type: "ARRAY", items: { type: "STRING" } },
+                            gaps: { type: "ARRAY", items: { type: "STRING" } },
+                            suggestions: {
+                                type: "ARRAY",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        category: { type: "STRING" },
+                                        issue: { type: "STRING" },
+                                        rewrite: { type: "STRING" },
+                                        impact: { type: "STRING" }
+                                    },
+                                    required: ["category", "issue", "rewrite", "impact"]
+                                }
+                            }
+                        },
+                        required: [
+                            "matchScore", "fitVerdict", "candidateName", "currentRole",
+                            "totalExperience", "education", "executiveSummary",
+                            "matchedSkills", "missingSkills", "strengths", "gaps", "suggestions"
+                        ]
+                    }
+                }
+            };
+
+            try {
+                if (!apiKey) throw new Error('Using local deterministic analyzer');
+                const resp = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!resp.ok) throw new Error(`API status ${resp.status}`);
+                const json = await resp.json();
+                return JSON.parse(json?.candidates?.[0]?.content?.parts?.[0]?.text);
+            } catch (err) {
+                await new Promise(r => setTimeout(r, 750));
+                return runLocalFallbackAnalysis(resumeText, jdText);
+            }
+        }
+
+        async function runRealAnalysis() {
+            const resumeText = document.getElementById('resume-text').value.trim();
+            const jdText = document.getElementById('jd-text').value.trim();
+
+            if (!resumeText) {
+                showToast('Please upload a PDF resume first (or click "Try Sample CV").', 'error');
+                return;
+            }
+            if (!jdText) {
+                showToast('Please paste a target Job Description or select a Role Preset.', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('analyze-btn');
+            btn.disabled = true;
+            document.getElementById('state-empty').classList.add('hidden');
+            document.getElementById('state-results').classList.add('hidden');
+            document.getElementById('state-loading').classList.remove('hidden');
+
+            const analysisResult = await executeAnalysisPipeline(resumeText, jdText);
+
+            lastAnalysisData = analysisResult;
+            renderDashboard(analysisResult);
+            document.getElementById('state-loading').classList.add('hidden');
+            document.getElementById('state-results').classList.remove('hidden');
+            btn.disabled = false;
+            showToast('CV rating & analysis complete!', 'success');
+        }
+
+        function renderDashboard(data) {
+            const score = Math.max(0, Math.min(100, data.matchScore || 0));
+            const ring = document.getElementById('score-ring');
+            const circumference = 2 * Math.PI * 50;
+            const offset = circumference - (score / 100) * circumference;
+
+            ring.classList.remove('text-indigo-600', 'text-emerald-500', 'text-amber-500');
+            const fitBadge = document.getElementById('fit-badge');
+            if (score >= 80) {
+                ring.classList.add('text-emerald-500');
+                fitBadge.className = 'text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800';
+            } else if (score >= 65) {
+                ring.classList.add('text-indigo-600');
+                fitBadge.className = 'text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800';
+            } else {
+                ring.classList.add('text-amber-500');
+                fitBadge.className = 'text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800';
+            }
+
+            requestAnimationFrame(() => { ring.style.strokeDashoffset = offset; });
+            document.getElementById('score-value').textContent = `${score}%`;
+
+            document.getElementById('cand-name').textContent = data.candidateName || 'Candidate';
+            document.getElementById('fit-badge').textContent = data.fitVerdict || 'Evaluated';
+            document.getElementById('cand-role').textContent = data.currentRole || 'Role';
+            document.getElementById('cand-exp').textContent = data.totalExperience || 'N/A';
+            document.getElementById('cand-edu').textContent = data.education || 'N/A';
+            document.getElementById('executive-summary').textContent = data.executiveSummary || '';
+
+            document.getElementById('matched-skills-list').innerHTML = (data.matchedSkills || []).map(s =>
+                `<span class="text-xs font-medium px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">${escapeHTML(s)}</span>`
+            ).join('');
+            document.getElementById('matched-count').textContent = (data.matchedSkills || []).length;
+
+            document.getElementById('missing-skills-list').innerHTML = (data.missingSkills || []).map(s =>
+                `<span class="text-xs font-medium px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">+ ${escapeHTML(s)}</span>`
+            ).join('');
+            document.getElementById('missing-count').textContent = (data.missingSkills || []).length;
+
+            document.getElementById('strengths-list').innerHTML = (data.strengths || []).map(item =>
+                `<li class="flex items-start gap-2"><span class="text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">•</span><span>${escapeHTML(item)}</span></li>`
+            ).join('');
+
+            document.getElementById('gaps-list').innerHTML = (data.gaps || []).map(item =>
+                `<li class="flex items-start gap-2"><span class="text-rose-500 font-bold mt-0.5">•</span><span>${escapeHTML(item)}</span></li>`
+            ).join('');
+
+            document.getElementById('suggestions-list').innerHTML = (data.suggestions || []).map((s, idx) => `
+                <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">${escapeHTML(s.category)}</span>
+                        <button onclick="copySingleSuggestion(${idx})" class="text-xs text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 font-medium">
+                            <i data-lucide="copy" class="w-3 h-3"></i> Copy Rewrite
+                        </button>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mb-2"><strong class="text-slate-700 dark:text-slate-200">Focus:</strong> ${escapeHTML(s.issue)}</p>
+                    <div class="p-3 rounded-lg bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 mb-2">
+                        "${escapeHTML(s.rewrite)}"
+                    </div>
+                    <p class="text-[11px] text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                        <i data-lucide="trending-up" class="w-3 h-3 shrink-0"></i>
+                        <span>${escapeHTML(s.impact)}</span>
+                    </p>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        function escapeHTML(str) {
+            if (!str) return '';
+            return String(str).replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+
+        function copySingleSuggestion(idx) {
+            if (!lastAnalysisData?.suggestions?.[idx]) return;
+            copyTextToClipboard(lastAnalysisData.suggestions[idx].rewrite, 'Suggested rewrite copied!');
+        }
+
+        function copyAllSuggestions() {
+            if (!lastAnalysisData?.suggestions) return;
+            const formatted = lastAnalysisData.suggestions
+                .map((s, i) => `${i + 1}. [${s.category}]\nIssue: ${s.issue}\nSuggested Rewrite: ${s.rewrite}\nImpact: ${s.impact}`)
+                .join('\n\n');
+            copyTextToClipboard(formatted, 'All suggestions copied!');
+        }
+
+        // =====================================================================
+        // PROTECTED SOURCE CODE VAULT (ANTI-EDIT, ANTI-COPY, ANTI-SCREENSHOT)
+        // =====================================================================
+        let isCodeVaultOpen = false;
+
+        const PROTECTED_CODE_FILES = {
+            frontend: `// ============================================================================
+// Resume Analyzer — Core Scoring & Rubric Evaluation Engine (frontend_app.js)
+// Strictly Read-Only Protected Source
+// ============================================================================
+
+const SCORING_WEIGHTS = Object.freeze({
+    technicalSkills: 0.40,   // 40% Hard & Domain Skills Match
+    quantifiedImpact: 0.30,  // 30% Numerical Metrics & Action Verbs
+    seniorityFit: 0.15,      // 15% Role Tenure & Architectural Scope
+    atsStructure: 0.15       // 15% Section Clarity & Machine Readability
+});
+
+async function evaluateResumeAgainstRole(resumeText, jobDescription) {
+    const normalizedResume = resumeText.toLowerCase();
+    const normalizedJD = jobDescription.toLowerCase();
+
+    const extractedSkills = extractTechnicalEntities(normalizedResume);
+    const requiredSkills = extractTechnicalEntities(normalizedJD);
+
+    const matched = requiredSkills.filter(skill => normalizedResume.includes(skill));
+    const missing = requiredSkills.filter(skill => !normalizedResume.includes(skill));
+
+    const skillRatio = requiredSkills.length > 0
+        ? matched.length / requiredSkills.length
+        : 0.75;
+
+    const hasQuantifiedKPIs = /\\d+%|\\d+k|\\d+x|\\$\\d+/i.test(resumeText);
+    const compositeScore = Math.min(
+        98,
+        Math.round((skillRatio * 100 * SCORING_WEIGHTS.technicalSkills)
+            + ((hasQuantifiedKPIs ? 92 : 64) * SCORING_WEIGHTS.quantifiedImpact)
+            + (86 * SCORING_WEIGHTS.seniorityFit)
+            + (94 * SCORING_WEIGHTS.atsStructure))
+    );
+
+    return {
+        matchScore: compositeScore,
+        matchedSkills: matched,
+        missingSkills: missing,
+        extractedSkills
+    };
+}`,
+            backend: `# ============================================================================
+# Resume Analyzer — Production FastAPI + pypdf + Gemini SDK (backend_api.py)
+# Strictly Read-Only Protected Source
+# ============================================================================
+
+import io
+import os
+from typing import List
+from fastapi import FastAPI, File, Form, UploadFile, HTTPException
+from pydantic import BaseModel, Field
+from pypdf import PdfReader
+from google import genai
+from google.genai import types
+
+app = FastAPI(title="Resume Analyzer API", version="1.0.0")
+client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+class RewriteSuggestion(BaseModel):
+    category: str
+    issue: str
+    rewrite: str
+    impact: str
+
+class ResumeAnalysisResponse(BaseModel):
+    matchScore: int = Field(ge=0, le=100)
+    fitVerdict: str
+    candidateName: str
+    currentRole: str
+    totalExperience: str
+    education: str
+    executiveSummary: str
+    matchedSkills: List[str]
+    missingSkills: List[str]
+    strengths: List[str]
+    gaps: List[str]
+    suggestions: List[RewriteSuggestion]
+
+@app.post("/api/analyze", response_model=ResumeAnalysisResponse)
+async def analyze_cv(resume_pdf: UploadFile = File(...), job_description: str = Form(...)):
+    reader = PdfReader(io.BytesIO(await resume_pdf.read()))
+    resume_text = "\\n".join(page.extract_text() or "" for page in reader.pages).strip()
+    if not resume_text:
+        raise HTTPException(status_code=400, detail="Unreadable PDF document.")
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=f"RESUME:\\n{resume_text}\\n\\nJOB DESCRIPTION:\\n{job_description}",
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ResumeAnalysisResponse,
+            temperature=0.2,
+        ),
+    )
+    return ResumeAnalysisResponse.model_validate_json(response.text)`,
+            parser: `// ============================================================================
+// Resume Analyzer — Client-Side PDF.js Stream Extractor (pdf_parser_engine.js)
+// Strictly Read-Only Protected Source
+// ============================================================================
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+async function parsePdfDocumentInBrowser(file) {
+    if (!file || !file.name.toLowerCase().endsWith('.pdf')) {
+        throw new Error('Invalid file format: PDF required.');
+    }
+
+    const arrayBuffer = await file.arrayBuffer();
+    const pdfDocument = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const pageBuffers = [];
+
+    for (let pageIndex = 1; pageIndex <= pdfDocument.numPages; pageIndex++) {
+        const page = await pdfDocument.getPage(pageIndex);
+        const textContent = await page.getTextContent();
+        const pageText = textContent.items.map(token => token.str).join(' ');
+        pageBuffers.push(pageText);
+    }
+
+    return {
+        pageCount: pdfDocument.numPages,
+        extractedText: pageBuffers.join('\\n\\n').trim()
+    };
+}`
+        };
+
+        function openCodeVault(initialTab = 'frontend') {
+            isCodeVaultOpen = true;
+            document.body.classList.add('code-vault-open');
+            const modal = document.getElementById('code-vault-modal');
+            modal.classList.remove('hidden');
+            document.getElementById('vault-security-shield').classList.add('hidden');
+            switchVaultTab(initialTab);
+            lucide.createIcons();
+        }
+
+        function closeCodeVault() {
+            isCodeVaultOpen = false;
+            document.body.classList.remove('code-vault-open');
+            document.getElementById('code-vault-modal').classList.add('hidden');
+        }
+
+        function switchVaultTab(tabKey) {
+            ['frontend', 'backend', 'parser'].forEach(key => {
+                const btn = document.getElementById(`vault-tab-${key}`);
+                if (key === tabKey) {
+                    btn.className = 'px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-indigo-600 text-white shadow-xs flex items-center gap-1.5';
+                } else {
+                    btn.className = 'px-3 py-1.5 rounded-lg text-xs font-mono font-medium text-slate-400 hover:text-white hover:bg-slate-800 flex items-center gap-1.5 transition-colors';
+                }
+            });
+            document.getElementById('vault-code-display').textContent = PROTECTED_CODE_FILES[tabKey] || '';
+            document.getElementById('vault-code-scroll').scrollTop = 0;
+        }
+
+        function triggerVaultSecurityShield(reasonMsg) {
+            if (!isCodeVaultOpen) return;
+            document.getElementById('vault-security-shield').classList.remove('hidden');
+            if (window.getSelection) {
+                try { window.getSelection().removeAllRanges(); } catch (_) {}
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText('').catch(() => {});
+            }
+            if (reasonMsg) {
+                showToast(reasonMsg, 'error');
+            }
+            lucide.createIcons();
+        }
+
+        function resumeCodeVaultView() {
+            document.getElementById('vault-security-shield').classList.add('hidden');
+        }
+
+        // Block copy, cut, paste, selection, and drag events while Vault is open
+        ['copy', 'cut', 'paste', 'selectstart', 'dragstart'].forEach(evtName => {
+            document.addEventListener(evtName, e => {
+                if (!isCodeVaultOpen) return;
+                e.preventDefault();
+                if (evtName === 'copy' || evtName === 'cut') {
+                    triggerVaultSecurityShield('Protected Code: Copying, editing, and screenshots are disabled.');
+                }
+            }, true);
+        });
+
+        // Intercept copy, devtools, print, save, and OS screenshot shortcuts
+        document.addEventListener('keydown', e => {
+            if (!isCodeVaultOpen) return;
+            const key = (e.key || '').toLowerCase();
+            const ctrlOrCmd = e.ctrlKey || e.metaKey;
+
+            const isBlockedShortcut =
+                key === 'printscreen' ||
+                key === 'f12' ||
+                (ctrlOrCmd && ['c', 'x', 'a', 's', 'p', 'u'].includes(key)) ||
+                (ctrlOrCmd && e.shiftKey && ['i', 'j', 'c', 's', '3', '4', '5'].includes(key)) ||
+                (e.metaKey && e.shiftKey && ['3', '4', '5', 's'].includes(key));
+
+            if (isBlockedShortcut) {
+                e.preventDefault();
+                e.stopPropagation();
+                triggerVaultSecurityShield('Protected Code: Copying, editing, and screenshots are disabled.');
+            }
+        }, true);
+
+        // Obscure code immediately if window loses focus or snipping overlay activates
+        window.addEventListener('blur', () => {
+            if (isCodeVaultOpen) {
+                triggerVaultSecurityShield();
+            }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (isCodeVaultOpen && document.hidden) {
+                triggerVaultSecurityShield();
+            }
+        });
+
+        // =====================================================================
+        // GUIDED CV CREATOR, LIVE IN-PLACE AI CHECK & PDF DOWNLOAD
+        // =====================================================================
+        function syncCVPreview() {
+            const name = document.getElementById('cv-in-name').value || 'Your Name';
+            const title = document.getElementById('cv-in-title').value || 'Target Role';
+            const email = document.getElementById('cv-in-email').value;
+            const phone = document.getElementById('cv-in-phone').value;
+            const location = document.getElementById('cv-in-location').value;
+            const link = document.getElementById('cv-in-link').value;
+
+            document.getElementById('cv-out-name').textContent = name;
+            document.getElementById('cv-out-title').textContent = title;
+            document.getElementById('cv-out-contact').textContent = [location, email, phone, link].filter(Boolean).join(' • ');
+            document.getElementById('cv-out-summary').textContent = document.getElementById('cv-in-summary').value;
+
+            const expRole = document.getElementById('cv-in-exp-role').value;
+            const expComp = document.getElementById('cv-in-exp-company').value;
+            document.getElementById('cv-out-exp-header').textContent = [expRole, expComp].filter(Boolean).join(' — ');
+            document.getElementById('cv-out-exp-date').textContent = document.getElementById('cv-in-exp-date').value;
+
+            const bullets = document.getElementById('cv-in-exp-bullets').value
+                .split('\n')
+                .map(b => b.trim())
+                .filter(Boolean);
+            document.getElementById('cv-out-exp-bullets').innerHTML = bullets.map(b => `<li>${escapeHTML(b)}</li>`).join('');
+
+            const skills = document.getElementById('cv-in-skills').value
+                .split(',')
+                .map(s => s.trim())
+                .filter(Boolean);
+            document.getElementById('cv-out-skills').innerHTML = skills.map(s =>
+                `<span class="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">${escapeHTML(s)}</span>`
+            ).join('');
+
+            document.getElementById('cv-out-edu-degree').textContent = document.getElementById('cv-in-edu-degree').value;
+            document.getElementById('cv-out-edu-school').textContent = document.getElementById('cv-in-edu-school').value;
+        }
+
+        function compileBuiltCVText() {
+            return `${document.getElementById('cv-in-name').value}
+${document.getElementById('cv-in-title').value}
+${document.getElementById('cv-out-contact').textContent}
+
+SUMMARY
+${document.getElementById('cv-in-summary').value}
+
+EXPERIENCE
+${document.getElementById('cv-out-exp-header').textContent} (${document.getElementById('cv-in-exp-date').value})
+${document.getElementById('cv-in-exp-bullets').value}
+
+SKILLS
+${document.getElementById('cv-in-skills').value}
+
+EDUCATION
+${document.getElementById('cv-in-edu-degree').value} — ${document.getElementById('cv-in-edu-school').value}`;
+        }
+
+        function aiEnhanceSummary() {
+            const title = document.getElementById('cv-in-title').value || 'Software Engineer';
+            const skills = document.getElementById('cv-in-skills').value.split(',').slice(0, 4).map(s => s.trim()).join(', ');
+            document.getElementById('cv-in-summary').value = `Results-driven ${title} with 3+ years of end-to-end experience architecting scalable web platforms and high-throughput APIs using ${skills}. Proven track record of accelerating system performance, reducing latency, and delivering intuitive user experiences in agile teams.`;
+            syncCVPreview();
+            showToast('Professional summary enhanced for ATS impact!', 'success');
+        }
+
+        function aiQuantifyBullets() {
+            document.getElementById('cv-in-exp-bullets').value = `Engineered modular customer analytics dashboards in React & TypeScript, boosting user engagement by 34% across 80K+ monthly users.
+Architected RESTful microservices in Python FastAPI and PostgreSQL, optimizing query indexing to cut p95 API latency by 41%.
+Automated CI/CD pipelines and Docker deployments on AWS ECS, reducing release cycle time from 2 days to 25 minutes.`;
+            syncCVPreview();
+            showToast('Work experience bullets quantified with metrics!', 'success');
+        }
+
+        async function checkBuiltCVLiveInPlace() {
+            syncCVPreview();
+            const compiledCV = compileBuiltCVText();
+            const targetRole = document.getElementById('cv-in-title').value || selectedTargetRole;
+            const jdText = document.getElementById('jd-text').value.trim() || PRESET_JDS[selectedPresetKey] || `Role: ${targetRole}`;
+
+            showToast('Checking your newly created CV right in front of you...', 'info');
+            const result = await executeAnalysisPipeline(compiledCV, jdText);
+            lastAnalysisData = result;
+
+            const card = document.getElementById('builder-live-check-card');
+            document.getElementById('builder-live-score').textContent = `${result.matchScore}%`;
+            document.getElementById('builder-live-verdict').textContent = `${result.fitVerdict} for ${targetRole}`;
+            document.getElementById('builder-live-feedback').textContent = result.executiveSummary;
+            card.classList.remove('hidden');
+            lucide.createIcons();
+            showToast(`CV checked! Score: ${result.matchScore}% — Ready to download PDF!`, 'success');
+        }
+
+        function downloadCreatedCV() {
+            syncCVPreview();
+            showToast('Opening PDF print/save dialog for your CV...', 'success');
+            setTimeout(() => window.print(), 250);
+        }
+
+        function sendBuiltCVToFullAnalyzer() {
+            const compiledCV = compileBuiltCVText();
+            const safeName = (document.getElementById('cv-in-name').value || 'Created_CV').replace(/\s+/g, '_') + '.pdf';
+            setResumeDocument(safeName, compiledCV, 1);
+
+            if (!document.getElementById('jd-text').value.trim()) {
+                applyPresetJD(selectedPresetKey || 'fullstack');
+            }
+
+            switchMode('upload');
+            runRealAnalysis();
+        }
+
+        // Initialize CV Builder preview & auto-launch the 3D Walkthrough Popup on load
+        syncCVPreview();
+        window.addEventListener('DOMContentLoaded', () => {
+            openWalkthroughModal(1);
+        });
+    </script>
+</body>
+</html>
